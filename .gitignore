@@ -1,0 +1,9 @@
+/audit/offline-audit
+/audit/evidence-*/
+/GoSend/gosend
+/GoSend/spool/
+/GoSend/lab/
+*.eml
+.env
+.venv/
+__pycache__/

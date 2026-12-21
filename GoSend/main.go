@@ -19,11 +19,11 @@ usage: gosend <command> [flags]
 
 commands:
   send       deliver a message with a forged header From
-  serve      run a submission SMTP server that accepts any From, then delivers
+  serve      isolated loopback-only lab listener
   relay      probe hosts for open-relay / foreign-From acceptance
   relays     Class C lax-From provider registry; -probe tests them without an account
   fromtest   send through a relay, fetch the copy by IMAP, read what the receiver got
-  scan       rank domains by how easily a forged From gets through
+  scan       retired; use the offline audit module for DNS evidence
   mxscan     test a domain's own MX for internal same-domain relay
   providers  the free-SMTP registry and what each actually allows
   sources    research bibliography: GitHub tools and community verdicts
@@ -50,7 +50,7 @@ func main() {
 	case "fromtest":
 		cmdFromTest(os.Args[2:])
 	case "scan":
-		cmdScan(os.Args[2:])
+		die("legacy delivery-ranking scanner is retired; use the offline audit module")
 	case "mxscan":
 		cmdMXs(os.Args[2:])
 	case "providers":
@@ -491,15 +491,15 @@ func cmdSources(args []string) {
 func cmdServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 
-	addr := fs.String("addr", "127.0.0.1:2525", "listen address; 0.0.0.0:25 for a real MX-facing box")
+	addr := fs.String("addr", "127.0.0.1:2525", "literal loopback listen address")
 	hostname := fs.String("hostname", "", "EHLO banner host (default: os hostname)")
 	user := fs.String("user", "", "AUTH PLAIN/LOGIN username; empty = open submission (bind loopback)")
 	pass := fs.String("pass", "", "AUTH password")
-	relay := fs.String("relay", "", "relay host:port; empty = direct-to-MX")
+	relay := fs.String("relay", "", "required literal loopback lab relay host:port")
 	relayUser := fs.String("relay-user", "", "relay AUTH username")
 	relayPass := fs.String("relay-pass", "", "relay AUTH password")
 	relayTLS := fs.String("relay-tls", "auto", "relay TLS mode: auto|starttls|implicit|none")
-	mx := fs.Bool("mx", false, "force direct-to-MX even if -relay is empty (default when no relay)")
+	mx := fs.Bool("mx", false, "disabled in lab mode")
 	envelope := fs.String("envelope", "", "fixed MAIL FROM override for every message")
 	forceFrom := fs.String("force-from", "", "rewrite header From on every message")
 	spool := fs.String("spool", "spool", "spool directory for queued .eml + metadata")
@@ -534,8 +534,8 @@ func cmdServe(args []string) {
 	if cfg.Relay != "" && cfg.DirectMX {
 		die("pick one: -relay or -mx")
 	}
-	if cfg.AuthUser == "" && !isLoopback(cfg.Addr) {
-		fmt.Fprintln(os.Stderr, "[!] no -user set on a non-loopback bind: this is an open submission server.")
+	if err := validateLabScope(cfg.Addr, cfg.Relay, cfg.DirectMX); err != nil {
+		die(err.Error())
 	}
 
 	srv := NewServer(cfg)

@@ -80,7 +80,7 @@ type Job struct {
 
 func NewServer(cfg ServerConfig) *Server {
 	if cfg.Addr == "" {
-		cfg.Addr = ":2525"
+		cfg.Addr = "127.0.0.1:2525"
 	}
 	if cfg.Hostname == "" {
 		h, _ := os.Hostname()
@@ -122,8 +122,21 @@ func NewServer(cfg ServerConfig) *Server {
 }
 
 func (s *Server) Listen() error {
-	os.MkdirAll(s.cfg.SpoolDir, 0o700)
-	os.MkdirAll(filepath.Join(s.cfg.SpoolDir, "failed"), 0o700)
+	if err := validateLabScope(s.cfg.Addr, s.cfg.Relay, s.cfg.DirectMX); err != nil {
+		return err
+	}
+	if (s.cfg.AuthUser == "") != (s.cfg.AuthPass == "") {
+		return fmt.Errorf("configure both lab authentication fields or neither")
+	}
+	if (s.cfg.TLSCert != "") != (s.cfg.TLSKey != "") || (s.cfg.TLSCert != "" && s.tlsCfg == nil) {
+		return fmt.Errorf("invalid or incomplete TLS configuration")
+	}
+	if err := ensurePrivateSpoolDir(s.cfg.SpoolDir); err != nil {
+		return err
+	}
+	if err := ensurePrivateSpoolDir(filepath.Join(s.cfg.SpoolDir, "failed")); err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", s.cfg.Addr)
 	if err != nil {
 		return err
@@ -156,9 +169,19 @@ func (s *Server) recoverSpool() {
 		if err := json.Unmarshal(raw, &job); err != nil || job.Path == "" {
 			continue
 		}
-		if _, err := os.Stat(job.Path); err != nil {
+		if job.ID != strings.TrimSuffix(e.Name(), ".json") || filepath.Base(job.ID) != job.ID {
 			continue
 		}
+		want, wantErr := filepath.Abs(filepath.Join(s.cfg.SpoolDir, job.ID+".eml"))
+		got, gotErr := filepath.Abs(job.Path)
+		if wantErr != nil || gotErr != nil || got != want {
+			continue
+		}
+		st, err := os.Lstat(want)
+		if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+			continue
+		}
+		job.Path = want
 		job.Attempts = 0
 		s.jobs <- &job
 		n++
@@ -493,7 +516,7 @@ func (s *Server) persist(env string, rcpts []string, msg []byte, peer string) (*
 	s.mu.Unlock()
 
 	path := filepath.Join(s.cfg.SpoolDir, id+".eml")
-	if err := os.WriteFile(path, msg, 0o600); err != nil {
+	if err := writeLabSpool(path, msg); err != nil {
 		return nil, err
 	}
 	job := &Job{
@@ -506,7 +529,7 @@ func (s *Server) persist(env string, rcpts []string, msg []byte, peer string) (*
 		Path:       path,
 	}
 	meta, _ := json.MarshalIndent(job, "", "  ")
-	if err := os.WriteFile(filepath.Join(s.cfg.SpoolDir, id+".json"), meta, 0o600); err != nil {
+	if err := writeLabSpool(filepath.Join(s.cfg.SpoolDir, id+".json"), meta); err != nil {
 		return nil, err
 	}
 	return job, nil
