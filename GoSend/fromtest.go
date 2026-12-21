@@ -302,10 +302,10 @@ func parseDelivered(raw []byte, spoofAddr string) Delivered {
 	switch {
 	case carried && d.DMARC == "pass":
 		d.Verdict = "carried-aligned"
-		d.Note = "From survived and DMARC passed — the relay signs for the From domain"
+		d.Note = "From survived; a received header claims DMARC passed; alignment mechanism and authenticity are unverified"
 	case carried:
 		d.Verdict = "carried"
-		d.Note = "From survived; dmarc=" + d.DMARC + " on a non-enforcing domain is delivered, not bounced"
+		d.Note = "From survived in the observed message; reported DMARC result=" + d.DMARC + "; receiver policy and header authenticity are unverified"
 	case delivered != "":
 		d.Verdict = "rewritten"
 		d.Note = "relay replaced From with " + delivered
